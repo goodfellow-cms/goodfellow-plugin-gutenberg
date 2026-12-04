@@ -11,11 +11,17 @@ overrides:
   # GHSA-834v-8h66-3h79.
   "@puckeditor/core>happy-dom": "^21.0.4"
   # Also as in Goodfellow's own workspace: @goodfellow-cms/core's sigstore, which
-  # checks plugins' early updates, brings cacache, which asks for glob 13 (14.0.2
-  # fixes GHSA-3g3m-2fjr-6pw4), and @tufjs/models, which asks for minimatch 10
-  # (11.0.1 fixes GHSA-g3hv-75wg-m249).
-  "glob@<14.0.2": "^14.0.2"
-  "minimatch@<11.0.1": "^11.0.1"
+  # checks plugins' early updates, brings cacache, which asks for glob 13 (14.0.6
+  # fixes GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c), and @tufjs/models, which
+  # asks for minimatch 10 (11.0.8 fixes GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw,
+  # GHSA-c859-jr93-m5j4, and GHSA-hqmv-qgp3-jx75); both keep the functions they
+  # call.
+  "glob@<14.0.6": "^14.0.6"
+  "minimatch@<11.0.8": "^11.0.8"
+  # Also as in Goodfellow's own workspace: happy-dom, which Puck and
+  # @goodfellow-cms/core use and Vitest's tests run in, asks for ws 8 below
+  # 8.23.0, which fixes GHSA-37g9-w4hg-h9qr.
+  "ws@^8.0.0": "^8.23.0"
 
 peerDependencyRules:
   allowedVersions:
