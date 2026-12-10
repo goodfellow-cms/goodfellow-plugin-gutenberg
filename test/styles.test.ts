@@ -130,6 +130,17 @@ describe("styling options as classes", () => {
     expect(classesFromStyles({ style: { color: { text: "url(x)" } } })).toEqual([]);
   });
 
+  it("takes as a color only one that can't end Tailwind's brackets, written or read", () => {
+    const breakout = "rgb(0)] [background-image:url(https://evil.example/x)] [color:rgb(0)";
+    expect(classesFromStyles({ style: { color: { text: breakout, background: breakout } } })).toEqual([]);
+    expect(classesFromStyles({ style: { color: { text: "rgb(0 0 0 / 50%)" } } })).toEqual(["text-[rgb(0_0_0_/_50%)]"]);
+    // A custom property in a color function is still a color, never a font size.
+    expect(stylesFromClasses("text-[rgb(var(--brand))]").attributes.style?.color?.text).toBe("rgb(var(--brand))");
+    const read = stylesFromClasses("text-[rgb(0);background:url(x)] bg-[hsl(1)]");
+    expect(read.attributes.style?.color?.text).toBeUndefined();
+    expect(read.attributes.style?.color?.background).toBe("hsl(1)");
+  });
+
   it("leaves a block's classes as they were where nothing changed", () => {
     const original = "rounded-full   custom mt-6";
     const { attributes, rest } = stylesFromClasses(original);

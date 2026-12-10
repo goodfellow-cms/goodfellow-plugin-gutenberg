@@ -44,15 +44,32 @@ const CELLS = new Set(["td", "th"]);
 /** Elements whose contents belong in a paragraph when they're on their own, rather than beside it. */
 const BLOCKS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "blockquote", "pre", "hr"]);
 
-/** An address as browsers read it: trimmed, without the tabs and line breaks they take out. Links store this. */
+/**
+ * An address as browsers read it: without the tabs and line breaks they take
+ * out anywhere, and the control characters and spaces they take off its ends,
+ * so `\u0001//other.example` is read as the other site it is. Links store this.
+ */
 export function normalizedAddress(address: string): string {
-  return address.trim().replace(/[\t\n\r]/g, "");
+  const kept = address.replace(/[\t\n\r]/g, "");
+  // By position, not a pattern, which a long run of spaces would make slow.
+  let start = 0;
+  let end = kept.length;
+  while (start < end && kept.charCodeAt(start) <= 0x20) start += 1;
+  while (end > start && kept.charCodeAt(end - 1) <= 0x20) end -= 1;
+  return kept.slice(start, end);
+}
+
+/** Whether an address still holds a control character once normalized, which no address a page needs has. */
+export function hasControlCharacter(address: string): boolean {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it finds.
+  return /[\u0000-\u001f\u007f]/.test(address);
 }
 
 /** Whether a link's address is one a page may have: on the site, the web, email or phone. */
 export function isSafeAddress(address: string): boolean {
   // Browsers read `\` as `/`, so `/\host` is another site.
   const trimmed = normalizedAddress(address);
+  if (hasControlCharacter(trimmed)) return false;
   if (/^(#|\/(?![/\\])|\.{1,2}\/)/.test(trimmed)) return true;
   return /^(https?:|mailto:|tel:)/i.test(trimmed);
 }
@@ -82,7 +99,8 @@ function cleanChildren(from: Node, into: Node, doc: Document) {
       (into.nodeName === "P" && into.parentNode ? into.parentNode : into).appendChild(row);
       continue;
     }
-    const kept = RENAMED[name] ?? (KEPT.has(name) ? name : undefined);
+    // The table's own names only, never what every object has, such as `constructor`.
+    const kept = (Object.hasOwn(RENAMED, name) ? RENAMED[name] : undefined) ?? (KEPT.has(name) ? name : undefined);
     if (!kept) {
       cleanChildren(element, into, doc);
       continue;

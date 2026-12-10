@@ -23,6 +23,13 @@ describe("rich text", () => {
     ).toBe("<p>Hi there</p><p><a>link</a></p>");
   });
 
+  it("keeps no element whose name every object has, and no link with control characters", () => {
+    expect(clean("<p>Hi <constructor>there</constructor></p>")).toBe("<p>Hi there</p>");
+    expect(clean('<p><a href="\u0001//evil.example/">x</a></p>')).toBe("<p><a>x</a></p>");
+    expect(isSafeAddress("\u0001//evil.example/")).toBe(false);
+    expect(isSafeAddress(" /about ")).toBe(true);
+  });
+
   it("puts words a browser leaves outside a paragraph in one, and makes its new lines paragraphs", () => {
     expect(clean("Hello<div>World</div>")).toBe("<p>Hello</p><p>World</p>");
     expect(clean("<p>One</p><p><br></p>")).toBe("<p>One</p>");

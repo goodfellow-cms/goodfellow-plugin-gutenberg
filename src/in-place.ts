@@ -8,7 +8,7 @@
  * the marker, and that field is edited in the sidebar only.
  */
 import type { Field } from "./fields.js";
-import { cleanRichText, isSafeAddress, normalizedAddress } from "./rich-text.js";
+import { cleanRichText, hasControlCharacter, isSafeAddress, normalizedAddress } from "./rich-text.js";
 
 /** The field types that can be edited in place. */
 const IN_PLACE_TYPES = new Set(["text", "textarea", "richtext"]);
@@ -74,6 +74,9 @@ const ADDRESS_ATTRIBUTES = new Set([
   "ping",
 ]);
 
+/** Elements whose text browsers don't read as the page's: styles, scripts, and ones whose text is their own. */
+const RAW_TEXT = new Set(["style", "script", "title", "textarea", "noscript", "iframe", "noembed", "noframes", "xmp", "template"]);
+
 /**
  * An address with no scheme of its own (`images/a.png`, `?page=2`), which the
  * page's address is the start of, so it can't run anything. Browsers read `\`
@@ -81,7 +84,7 @@ const ADDRESS_ATTRIBUTES = new Set([
  */
 function isRelativeAddress(address: string): boolean {
   const trimmed = normalizedAddress(address);
-  if (/^[\\/]/.test(trimmed)) return false;
+  if (/^[\\/]/.test(trimmed) || hasControlCharacter(trimmed)) return false;
   const end = trimmed.search(/[/?#\\]/);
   return !(end === -1 ? trimmed : trimmed.slice(0, end)).includes(":");
 }
@@ -202,6 +205,12 @@ export function placeInPlace(
   const texts: Text[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node as Text);
   for (const node of texts) {
+    // What runs or styles the page, or that browsers read as text of its own, never takes the text: markers there
+    // are taken out, as an attribute that runs takes nothing (`attributeWithText()`).
+    if (RAW_TEXT.has(node.parentElement?.tagName.toLowerCase() ?? "")) {
+      for (const { marker } of markers) node.data = node.data.split(marker).join("");
+      continue;
+    }
     for (const { field, marker, text } of markers) {
       if (!node.data.includes(marker)) continue;
       const whole = placed.has(field.name) ? null : wholeElement(node, marker, root);
@@ -259,4 +268,95 @@ export function writeValue(element: HTMLElement, field: InPlaceField, value: unk
   // Cleaned as typed rich text is, since what's stored may have been written anywhere, such as by a collaborator.
   if (field.type === "richtext") element.innerHTML = cleanRichText(text, element.ownerDocument, { keepEmpty: true });
   else element.textContent = text;
+}
+
+/**
+ * Elements a drawing never keeps in the editor: what styles, runs, frames, or
+ * changes the frame's page rather than the block, and SVG's animations, which
+ * can set a link's address to a script's.
+ */
+const ACTIVE =
+  "style, link, meta, base, script, object, embed, iframe, frame, frameset, portal, form, animate, set, animateMotion, animateTransform";
+
+/** Whether an address would run a script where it's followed or loaded: `javascript:` or `vbscript:`, or a `data:` page. */
+function runsScript(address: string): boolean {
+  const trimmed = normalizedAddress(address).toLowerCase();
+  return /^(javascript|vbscript):/.test(trimmed) || (trimmed.startsWith("data:") && !trimmed.startsWith("data:image/"));
+}
+
+/**
+ * Whether an inline style could do more than style the block: escapes and
+ * comments that could spell anything, placing it over the editor
+ * (`position: fixed` or `sticky`), and old browsers' scripts in CSS.
+ */
+function stylesBeyondBlock(style: string): boolean {
+  if (/\\|\/\*|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(style)) return true;
+  // Any position but the plain keywords that keep it in the canvas, however it's spelled (`var()` included).
+  return style.split(";").some((declaration) => {
+    const colon = declaration.indexOf(":");
+    if (colon < 0 || declaration.slice(0, colon).trim().toLowerCase() !== "position") return false;
+    return !CANVAS_POSITIONS.has(declaration.slice(colon + 1).trim().toLowerCase());
+  });
+}
+
+/** Positions a drawn block may use: unlike fixed and sticky, none of them takes it out of the canvas. */
+const CANVAS_POSITIONS = new Set(["static", "relative", "absolute"]);
+
+/**
+ * A block's drawing as the editor shows it, cleaned before it's in the page
+ * (in a `<template>`'s content, where nothing loads or runs): without
+ * elements that would style, run, or frame anything in the editor's own page
+ * rather than the block (a `<style>` could restyle Gutenberg's controls),
+ * `on…` attributes, frames' own documents (`srcdoc`), addresses that run a
+ * script, and inline styles that could place the block over the editor
+ * (fixed, sticky, or any position other than a plain keyword that keeps it
+ * in the canvas). Gives the places for its slots by slot: the first for each of the
+ * block's own slots, never a slot it hasn't. The admin panel
+ * takes out places the block's own markup made before drawing its own
+ * (`drawBlock()`), which only it can tell apart.
+ */
+export function cleanDrawn(
+  root: Element | DocumentFragment,
+  slotElement: string,
+  slots: readonly string[],
+): Map<string, Element> {
+  for (const element of [...root.querySelectorAll(ACTIVE)]) element.remove();
+  const elements = [...(root instanceof Element ? [root] : []), ...root.querySelectorAll("*")];
+  for (const element of elements) {
+    for (const attribute of [...element.attributes]) {
+      const name = attribute.name.toLowerCase();
+      if (
+        name.startsWith("on") ||
+        name === "srcdoc" ||
+        (ADDRESS_ATTRIBUTES.has(name) && runsScript(attribute.value)) ||
+        (name === "style" && stylesBeyondBlock(attribute.value))
+      ) {
+        element.removeAttribute(attribute.name);
+      }
+    }
+  }
+  const places = new Map<string, Element>();
+  for (const place of root.querySelectorAll(`${slotElement}[data-slot]`)) {
+    const slot = place.getAttribute("data-slot") ?? "";
+    if (slots.includes(slot) && !places.has(slot)) places.set(slot, place);
+  }
+  return places;
+}
+
+/**
+ * Puts a block's drawing in `element`, cleaned first in a template's content,
+ * where nothing it holds loads or runs, so no part of it is in the page before
+ * `cleanDrawn()` has taken out what it takes out. Gives its slots' places.
+ */
+export function drawInto(
+  element: Element,
+  html: string,
+  slotElement: string,
+  slots: readonly string[],
+): Map<string, Element> {
+  const template = element.ownerDocument.createElement("template");
+  template.innerHTML = html;
+  const places = cleanDrawn(template.content, slotElement, slots);
+  element.replaceChildren(template.content);
+  return places;
 }

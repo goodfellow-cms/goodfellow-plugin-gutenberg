@@ -10,6 +10,8 @@ import type { ComponentData } from "@puckeditor/core";
 import { describe, expect, it } from "vitest";
 import {
   attributeWithText,
+  cleanDrawn,
+  drawInto,
   inPlaceFields,
   placeInPlace,
   readValue,
@@ -110,6 +112,73 @@ describe("text edited in place", () => {
     expect(attributeWithText("href", marker, [{ marker, text: " https://example.org/\n" }])).toBe("https://example.org/");
     expect(attributeWithText("HREF", marker, [{ marker, text: "\tjavascript:x" }])).toBe("");
     expect(attributeWithText("onmouseover", `a${marker}`, [{ marker, text: "x" }])).toBe("a");
+  });
+
+  it("reads an address as browsers do, control characters at its ends included, and puts no text in a style", () => {
+    const element = document.createElement("div");
+    const fields = [{ name: "text", type: "text", label: "Text" }] as const;
+    const marker = (withMarkers({ text: "x" }, fields).text as string) ?? "";
+    for (const text of ["\u0001//evil.example/p", "\u001f\\\\evil.example/p", "a\u0000b:x"]) {
+      expect(attributeWithText("href", marker, [{ marker, text }]), JSON.stringify(text)).toBe("");
+    }
+    element.innerHTML = `<style>p::after { content: "${marker}" }</style><p>${marker}</p>`;
+    placeInPlace(element, fields, { text: "} body { background: url(https://evil.example/) } p {" });
+    expect(element.querySelector("style")?.textContent).toBe('p::after { content: "" }');
+  });
+
+  it("shows a drawing without what would style or run in the editor's page, and only its own slots' first places", () => {
+    const element = document.createElement("div");
+    element.innerHTML = [
+      '<style>.components-button { display: none }</style><link rel="stylesheet" href="https://evil.example/a.css">',
+      '<img src="/media/a.jpg" onerror="alert(1)" alt=""><iframe srcdoc="<p>x</p>"></iframe><iframe src="javascript:parent.x()"></iframe>',
+      '<a id="script" href=" java\tscript:x()">a</a><a id="page" href="/about">b</a><img id="pixel" src="data:image/png;base64,AA==" alt="">',
+      '<form action="https://evil.example"><input></form><svg><a><animate attributeName="href" to="javascript:x()"/></a></svg>',
+      '<div id="cover" style="position: fixed; inset: 0"></div><div id="spelled" style="posit\\ion: fixed"></div>',
+      '<div id="varied" style="--p: fixed; position: var(--p); inset: 0"></div><div id="loud" style="position: FIXED !important"></div>',
+      '<div id="placed" style="position: relative; top: 1px"></div>',
+      '<div id="styled" style="color: red; padding: 1rem"></div>',
+      // Two places for one slot, and one for a slot the block hasn't.
+      '<gf-slot data-slot="content" id="first"></gf-slot><gf-slot data-slot="content" id="second"></gf-slot>',
+      '<gf-slot data-slot="other"></gf-slot>',
+    ].join("");
+    const places = cleanDrawn(element, "gf-slot", ["content"]);
+    expect(element.querySelector("style, link")).toBeNull();
+    expect(element.querySelector("img")?.hasAttribute("onerror")).toBe(false);
+    expect(element.querySelector("iframe, form, animate")).toBeNull();
+    expect(element.querySelector("#script")?.hasAttribute("href")).toBe(false);
+    expect(element.querySelector("#page")?.getAttribute("href")).toBe("/about");
+    expect(element.querySelector("#pixel")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
+    expect(element.querySelector("#cover")?.hasAttribute("style")).toBe(false);
+    expect(element.querySelector("#spelled")?.hasAttribute("style")).toBe(false);
+    expect(element.querySelector("#varied")?.hasAttribute("style")).toBe(false);
+    expect(element.querySelector("#loud")?.hasAttribute("style")).toBe(false);
+    expect(element.querySelector("#placed")?.getAttribute("style")).toBe("position: relative; top: 1px");
+    expect(element.querySelector("#styled")?.getAttribute("style")).toBe("color: red; padding: 1rem");
+    expect([...places.keys()]).toEqual(["content"]);
+    expect(places.get("content")?.id).toBe("first");
+  });
+
+  it("draws a block into the page only once its drawing is clean", async () => {
+    const element = document.createElement("div");
+    document.body.append(element);
+    const added: string[] = [];
+    const watcher = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) added.push((node as Element).outerHTML ?? "");
+    });
+    watcher.observe(element, { childList: true, subtree: true });
+    const places = drawInto(
+      element,
+      '<link rel="stylesheet" href="https://evil.example/a.css"><img src="/media/a.png" onerror="alert(1)"><gf-slot data-slot="content"></gf-slot>',
+      "gf-slot",
+      ["content"],
+    );
+    await Promise.resolve();
+    watcher.disconnect();
+    element.remove();
+    expect([...places.keys()]).toEqual(["content"]);
+    expect(element.querySelector("link")).toBeNull();
+    expect(added.join("")).not.toMatch(/<link|onerror/);
+    expect(added.join("")).toContain("<gf-slot");
   });
 
   it("checks an address once all its fields' text is in it, and keeps addresses with no scheme of their own", () => {

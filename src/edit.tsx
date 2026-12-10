@@ -16,10 +16,18 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { createPortal } from "react-dom";
 import { type GoodfellowAttributes, type SlotAttributes, withoutHiddenClasses, withStyleClasses } from "./convert.js";
 import { BlockFields, escapeText, pasteRichText } from "./fields.js";
-import { type InPlaceField, inPlaceFields, placeInPlace, readValue, withMarkers, writeValue } from "./in-place.js";
+import {
+  drawInto,
+  type InPlaceField,
+  inPlaceFields,
+  placeInPlace,
+  readValue,
+  withMarkers,
+  writeValue,
+} from "./in-place.js";
 import { cleanRichText, tidyRichText } from "./rich-text.js";
 import { RichTextTools } from "./rich-text-tools.js";
-import { type BlockNames, onlySlot } from "./names.js";
+import { type BlockNames, onlySlot, slotNames } from "./names.js";
 import { type EditProps, hasClassName } from "./register.js";
 
 /** What a drawn block leaves in each slot's place, as Goodfellow's `DRAWN_SLOT_ELEMENT`: `<gf-slot data-slot="…">`. */
@@ -182,15 +190,7 @@ export function blockEditors(description: Pick<SiteDescription, "blocks">, names
     useLayoutEffect(() => {
       const element = drawn.current;
       if (!element || html === undefined) return;
-      element.innerHTML = html;
-      setPlaces(
-        new Map(
-          [...element.querySelectorAll(`${SLOT_ELEMENT}[data-slot]`)].map((place) => [
-            place.getAttribute("data-slot") as string,
-            place,
-          ]),
-        ),
-      );
+      setPlaces(drawInto(element, html, SLOT_ELEMENT, slotNames(description.blocks[type])));
       const placed = placeInPlace(element, inPlace, latest.current.props);
       const listening = new AbortController();
       for (const field of inPlace) {
