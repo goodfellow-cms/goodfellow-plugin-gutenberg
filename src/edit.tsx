@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 import { type GoodfellowAttributes, type SlotAttributes, withoutHiddenClasses, withStyleClasses } from "./convert.js";
 import { BlockFields, escapeText, pasteRichText } from "./fields.js";
 import {
-  cleanDrawn,
+  drawInto,
   type InPlaceField,
   inPlaceFields,
   placeInPlace,
@@ -190,8 +190,7 @@ export function blockEditors(description: Pick<SiteDescription, "blocks">, names
     useLayoutEffect(() => {
       const element = drawn.current;
       if (!element || html === undefined) return;
-      element.innerHTML = html;
-      setPlaces(cleanDrawn(element, SLOT_ELEMENT, slotNames(description.blocks[type])));
+      setPlaces(drawInto(element, html, SLOT_ELEMENT, slotNames(description.blocks[type])));
       const placed = placeInPlace(element, inPlace, latest.current.props);
       const listening = new AbortController();
       for (const field of inPlace) {

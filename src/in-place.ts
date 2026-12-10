@@ -270,24 +270,58 @@ export function writeValue(element: HTMLElement, field: InPlaceField, value: unk
   else element.textContent = text;
 }
 
-/** Elements a drawing never keeps in the editor: what styles, runs, or changes the frame's page, rather than the block. */
-const ACTIVE = "style, link, meta, base, script, object, embed";
+/**
+ * Elements a drawing never keeps in the editor: what styles, runs, frames, or
+ * changes the frame's page rather than the block, and SVG's animations, which
+ * can set a link's address to a script's.
+ */
+const ACTIVE =
+  "style, link, meta, base, script, object, embed, iframe, frame, frameset, portal, form, animate, set, animateMotion, animateTransform";
+
+/** Whether an address would run a script where it's followed or loaded: `javascript:` or `vbscript:`, or a `data:` page. */
+function runsScript(address: string): boolean {
+  const trimmed = normalizedAddress(address).toLowerCase();
+  return /^(javascript|vbscript):/.test(trimmed) || (trimmed.startsWith("data:") && !trimmed.startsWith("data:image/"));
+}
 
 /**
- * A block's drawing as the editor shows it: without elements that would
- * style or run in the editor's own page rather than the block (a `<style>`
- * could restyle Gutenberg's controls), `on…` attributes, and frames' own
- * documents (`srcdoc`). Gives the places for its slots by slot: the first
+ * Whether an inline style could do more than style the block: escapes and
+ * comments that could spell anything, placing it over the editor
+ * (`position: fixed` or `sticky`), and old browsers' scripts in CSS.
+ */
+function stylesBeyondBlock(style: string): boolean {
+  return /\\|\/\*|position\s*:\s*(fixed|sticky)|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(style);
+}
+
+/**
+ * A block's drawing as the editor shows it, cleaned before it's in the page
+ * (in a `<template>`'s content, where nothing loads or runs): without
+ * elements that would style, run, or frame anything in the editor's own page
+ * rather than the block (a `<style>` could restyle Gutenberg's controls),
+ * `on…` attributes, frames' own documents (`srcdoc`), addresses that run a
+ * script, and inline styles that could place the block over the editor. Gives the places for its slots by slot: the first
  * for each of the block's own slots, never a slot it hasn't. The admin panel
  * takes out places the block's own markup made before drawing its own
  * (`drawBlock()`), which only it can tell apart.
  */
-export function cleanDrawn(root: Element, slotElement: string, slots: readonly string[]): Map<string, Element> {
+export function cleanDrawn(
+  root: Element | DocumentFragment,
+  slotElement: string,
+  slots: readonly string[],
+): Map<string, Element> {
   for (const element of [...root.querySelectorAll(ACTIVE)]) element.remove();
-  for (const element of [root, ...root.querySelectorAll("*")]) {
+  const elements = [...(root instanceof Element ? [root] : []), ...root.querySelectorAll("*")];
+  for (const element of elements) {
     for (const attribute of [...element.attributes]) {
       const name = attribute.name.toLowerCase();
-      if (name.startsWith("on") || name === "srcdoc") element.removeAttribute(attribute.name);
+      if (
+        name.startsWith("on") ||
+        name === "srcdoc" ||
+        (ADDRESS_ATTRIBUTES.has(name) && runsScript(attribute.value)) ||
+        (name === "style" && stylesBeyondBlock(attribute.value))
+      ) {
+        element.removeAttribute(attribute.name);
+      }
     }
   }
   const places = new Map<string, Element>();
@@ -295,5 +329,23 @@ export function cleanDrawn(root: Element, slotElement: string, slots: readonly s
     const slot = place.getAttribute("data-slot") ?? "";
     if (slots.includes(slot) && !places.has(slot)) places.set(slot, place);
   }
+  return places;
+}
+
+/**
+ * Puts a block's drawing in `element`, cleaned first in a template's content,
+ * where nothing it holds loads or runs, so no part of it is in the page before
+ * `cleanDrawn()` has taken out what it takes out. Gives its slots' places.
+ */
+export function drawInto(
+  element: Element,
+  html: string,
+  slotElement: string,
+  slots: readonly string[],
+): Map<string, Element> {
+  const template = element.ownerDocument.createElement("template");
+  template.innerHTML = html;
+  const places = cleanDrawn(template.content, slotElement, slots);
+  element.replaceChildren(template.content);
   return places;
 }

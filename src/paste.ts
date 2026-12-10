@@ -67,7 +67,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * `undefined` for anything else, which is left out. Slots are blocks of their
  * own, never props.
  */
-function pastedValue(field: FieldShape | undefined, value: unknown, doc: Document): unknown {
+function pastedValue(field: FieldShape | undefined, value: unknown, doc: Document, name: string): unknown {
   switch (field?.type) {
     case undefined:
     case "slot":
@@ -77,7 +77,8 @@ function pastedValue(field: FieldShape | undefined, value: unknown, doc: Documen
     case "text":
     case "textarea":
       if (typeof value !== "string") return undefined;
-      return field.metadata?.style === true ? pastedClasses(value) : value;
+      // A block's Style setting, by its mark or by the name every block gives it.
+      return field.metadata?.style === true || name === "className" ? pastedClasses(value) : value;
     case "number":
       return typeof value === "number" && Number.isFinite(value) ? value : undefined;
     case "select":
@@ -102,35 +103,91 @@ function pastedValue(field: FieldShape | undefined, value: unknown, doc: Documen
  * editors don't see (`visible: false`, which the block's `resolveData` fills
  * in, such as the Code block's highlighted HTML) and ones only owners choose
  * (`metadata.owners`, such as Custom HTML's `sanitize`) take their starting
- * values, since a web page could otherwise put them there unseen.
+ * values (`defaults`, the block's own for its top-level fields), since a web
+ * page could otherwise put them there unseen. Pasted props replace the
+ * block's whole `props`, so those values are written, not left to Gutenberg.
  */
-function pastedFields(fields: Record<string, FieldShape>, values: Record<string, unknown>, doc: Document) {
-  return Object.fromEntries(
+function pastedFields(
+  fields: Record<string, FieldShape>,
+  values: Record<string, unknown>,
+  doc: Document,
+  defaults: Record<string, unknown> = {},
+) {
+  const unseen = (field: FieldShape | undefined) => field?.visible === false || field?.metadata?.owners === true;
+  const kept: Record<string, unknown> = Object.fromEntries(
     Object.entries(values).flatMap(([name, value]) => {
       const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
-      if (field?.visible === false || field?.metadata?.owners === true) return [];
-      const kept = pastedValue(field, value, doc);
-      return kept === undefined ? [] : [[name, kept]];
+      if (unseen(field)) return [];
+      const pastedOne = pastedValue(field, value, doc, name);
+      return pastedOne === undefined ? [] : [[name, pastedOne]];
     }),
   );
+  for (const [name, field] of Object.entries(fields)) {
+    if (unseen(field) && Object.hasOwn(defaults, name)) kept[name] = defaults[name];
+  }
+  return kept;
+}
+
+/**
+ * A styling option's value as Gutenberg writes it: a preset
+ * (`var:preset|spacing|4`) or a plain CSS value, never one that loads
+ * anything (`url()`, `image-set()`), which Gutenberg would put in the canvas's
+ * inline styles.
+ */
+function isStyleValue(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^(var:preset\|[a-z0-9-]{1,32}\|[a-z0-9-]{1,32}|[#a-zA-Z0-9(),.%\s/+*-]{1,60})$/.test(value) &&
+    !/url\(|image|element\(/i.test(value)
+  );
+}
+
+/** The keys of `value` that `keys` names and hold styling options' values, or nothing where none do. */
+function pickValues(value: unknown, keys: readonly string[]): Record<string, string> | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const kept = Object.fromEntries(keys.flatMap((key) => (Object.hasOwn(value, key) && isStyleValue(value[key]) ? [[key, value[key]]] : [])));
+  return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
+/** Only the parts of a pasted `style` that styling options write (`StyleAttributes`), each a value they'd write. */
+function pastedStyle(style: unknown): Record<string, unknown> | undefined {
+  if (!isPlainObject(style)) return undefined;
+  const at = (key: string) => (Object.hasOwn(style, key) && isPlainObject(style[key]) ? style[key] : undefined);
+  const sides = ["top", "right", "bottom", "left"];
+  const color = pickValues(at("color"), ["text", "background"]);
+  const typography = pickValues(at("typography"), ["fontSize"]);
+  const spacingAt = at("spacing");
+  const padding = pickValues(spacingAt?.padding, sides);
+  const margin = pickValues(spacingAt?.margin, sides);
+  const radius = at("border")?.radius;
+  const corners = isStyleValue(radius) ? radius : pickValues(radius, ["topLeft", "topRight", "bottomLeft", "bottomRight"]);
+  const kept = {
+    ...(color && { color }),
+    ...(typography && { typography }),
+    ...((padding || margin) && { spacing: { ...(padding && { padding }), ...(margin && { margin }) } }),
+    ...(corners && { border: { radius: corners } }),
+  };
+  return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
 /**
  * The styling options pasted block markup names, as Gutenberg keeps them: the
- * theme's colors and sizes by their names, `style` as an object, whose values
- * `classesFromStyles()` checks, Hide's choice, and extra classes without
- * arbitrary values. Nothing else the markup says is kept.
+ * theme's colors and sizes by their names, the parts of `style` styling
+ * options write, Hide's choice (`false` for everywhere, or by screen size),
+ * and extra classes without arbitrary values. Nothing else the markup says is
+ * kept.
  */
 function pastedStyles(attributes: Record<string, unknown>): Record<string, unknown> {
   const named = (value: unknown) => typeof value === "string" && /^[a-z0-9-]{1,64}$/.test(value);
   const visibility = isPlainObject(attributes.metadata) ? attributes.metadata.blockVisibility : undefined;
   const extra = typeof attributes.className === "string" ? pastedClasses(attributes.className) : "";
+  const style = pastedStyle(attributes.style);
   return {
     ...(named(attributes.textColor) && { textColor: attributes.textColor }),
     ...(named(attributes.backgroundColor) && { backgroundColor: attributes.backgroundColor }),
     ...(named(attributes.fontSize) && { fontSize: attributes.fontSize }),
-    ...(isPlainObject(attributes.style) && { style: attributes.style }),
-    ...(isPlainObject(visibility) && { metadata: { blockVisibility: visibility } }),
+    ...(style && { style }),
+    ...((visibility === false || isPlainObject(visibility)) && { metadata: { blockVisibility: visibility } }),
     ...(extra && { className: extra }),
   };
 }
@@ -151,7 +208,9 @@ function siteBlocks(blocks: BlockInstance[], description: Description, names: Bl
       const fields = (Object.hasOwn(description.blocks, type) ? description.blocks[type]?.fields : undefined) ?? {};
       const given = (block.attributes as { props?: unknown }).props;
       const props = isPlainObject(given) ? given : {};
-      const kept = pastedFields(fields as Record<string, FieldShape>, props, doc);
+      const shape = Object.hasOwn(description.blocks, type) ? description.blocks[type] : undefined;
+      const defaults = isPlainObject(shape?.defaultProps) ? shape.defaultProps : {};
+      const kept = pastedFields(fields as Record<string, FieldShape>, props, doc, defaults);
       return {
         ...block,
         // Only what styling options keep, each checked as they're read (`classesFromStyles()`), never the rest of

@@ -229,13 +229,16 @@ function hasParts(value: string): boolean {
 /**
  * Whether an arbitrary value is a color rather than a length: a hex color, or
  * a color function whose arguments are numbers, units, color spaces' names,
- * and their separators, with nothing that could end Tailwind's brackets or the
- * class and start CSS of its own (`rgb(0)] [background-image:url(…)]`).
+ * custom properties (`var(--brand)`), and their separators, with nothing that
+ * could end Tailwind's brackets or the class and start CSS of its own
+ * (`rgb(0)] [background-image:url(…)]`).
  */
 function isColor(value: string): boolean {
   const color = value.trim();
   if (!isSafeValue(color)) return false;
-  return /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\([a-z0-9\s.,%/+-]*\))$/i.test(color);
+  return /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\((?:[a-z0-9\s.,%/+-]|var\(--[a-z0-9-]+\))*\))$/i.test(
+    color,
+  );
 }
 
 /** Whether a value is safe in a class: no characters that end one or break Tailwind's brackets. */

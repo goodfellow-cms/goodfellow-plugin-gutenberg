@@ -66,7 +66,7 @@ describe("pasting", () => {
             html: { type: "textarea" },
             shown: { type: "textarea", visible: false },
             sanitize: { type: "radio", options: [{ value: true }, { value: false }], metadata: { owners: true } },
-            className: { type: "text", metadata: { style: true } },
+            className: { type: "text" },
           },
           defaultProps: { sanitize: true },
         },
@@ -86,14 +86,28 @@ describe("pasting", () => {
       backgroundColor: "x] [background:url(https://evil.example)",
       lock: { remove: true },
       anchor: "x",
+      style: {
+        color: { text: "#123456", background: "rgb(0)] [x]" },
+        spacing: { padding: { top: "var:preset|spacing|4", left: "url(x)" } },
+        elements: { link: { color: { text: "red" } } },
+        css: "body { display: none }",
+      },
+      metadata: { blockVisibility: false, name: "Evil" },
     };
     // As Gutenberg writes attributes in block markup.
     const json = JSON.stringify(attributes).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/--/g, "\\u002d\\u002d");
     const html = `<!-- wp:${ownNames.toGutenberg("OwnHtml")} ${json} /-->`;
     const [block] = pastedBlocks({ html, text: "" }, own as unknown as typeof description, ownNames);
     const pasted = (block?.attributes ?? {}) as Record<string, unknown>;
-    expect(pasted.props).toEqual({ html: "<p>Hello</p>", className: "text-lg" });
-    expect(pasted).toEqual({ props: pasted.props, className: "mt-4", textColor: "primary" });
+    // The owners' setting at the block's own starting value, written, since pasted props replace the block's.
+    expect(pasted.props).toEqual({ html: "<p>Hello</p>", className: "text-lg", sanitize: true });
+    expect(pasted).toEqual({
+      props: pasted.props,
+      className: "mt-4",
+      textColor: "primary",
+      style: { color: { text: "#123456" }, spacing: { padding: { top: "var:preset|spacing|4" } } },
+      metadata: { blockVisibility: false },
+    });
 
     // A choice that isn't one of the field's.
     const heading = `<!-- wp:${names.toGutenberg("Heading")} ${JSON.stringify({ props: { text: "Hi", level: "h9" } })} /-->`;
