@@ -8,7 +8,7 @@
  * the marker, and that field is edited in the sidebar only.
  */
 import type { Field } from "./fields.js";
-import { cleanRichText, isSafeAddress, normalizedAddress } from "./rich-text.js";
+import { cleanRichText, hasControlCharacter, isSafeAddress, normalizedAddress } from "./rich-text.js";
 
 /** The field types that can be edited in place. */
 const IN_PLACE_TYPES = new Set(["text", "textarea", "richtext"]);
@@ -74,6 +74,9 @@ const ADDRESS_ATTRIBUTES = new Set([
   "ping",
 ]);
 
+/** Elements whose text browsers don't read as the page's: styles, scripts, and ones whose text is their own. */
+const RAW_TEXT = new Set(["style", "script", "title", "textarea", "noscript", "iframe", "noembed", "noframes", "xmp", "template"]);
+
 /**
  * An address with no scheme of its own (`images/a.png`, `?page=2`), which the
  * page's address is the start of, so it can't run anything. Browsers read `\`
@@ -81,7 +84,7 @@ const ADDRESS_ATTRIBUTES = new Set([
  */
 function isRelativeAddress(address: string): boolean {
   const trimmed = normalizedAddress(address);
-  if (/^[\\/]/.test(trimmed)) return false;
+  if (/^[\\/]/.test(trimmed) || hasControlCharacter(trimmed)) return false;
   const end = trimmed.search(/[/?#\\]/);
   return !(end === -1 ? trimmed : trimmed.slice(0, end)).includes(":");
 }
@@ -202,6 +205,12 @@ export function placeInPlace(
   const texts: Text[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node as Text);
   for (const node of texts) {
+    // What runs or styles the page, or that browsers read as text of its own, never takes the text: markers there
+    // are taken out, as an attribute that runs takes nothing (`attributeWithText()`).
+    if (RAW_TEXT.has(node.parentElement?.tagName.toLowerCase() ?? "")) {
+      for (const { marker } of markers) node.data = node.data.split(marker).join("");
+      continue;
+    }
     for (const { field, marker, text } of markers) {
       if (!node.data.includes(marker)) continue;
       const whole = placed.has(field.name) ? null : wholeElement(node, marker, root);
@@ -259,4 +268,32 @@ export function writeValue(element: HTMLElement, field: InPlaceField, value: unk
   // Cleaned as typed rich text is, since what's stored may have been written anywhere, such as by a collaborator.
   if (field.type === "richtext") element.innerHTML = cleanRichText(text, element.ownerDocument, { keepEmpty: true });
   else element.textContent = text;
+}
+
+/** Elements a drawing never keeps in the editor: what styles, runs, or changes the frame's page, rather than the block. */
+const ACTIVE = "style, link, meta, base, script, object, embed";
+
+/**
+ * A block's drawing as the editor shows it: without elements that would
+ * style or run in the editor's own page rather than the block (a `<style>`
+ * could restyle Gutenberg's controls), `on…` attributes, and frames' own
+ * documents (`srcdoc`). Gives the places for its slots by slot: the first
+ * for each of the block's own slots, never a slot it hasn't. The admin panel
+ * takes out places the block's own markup made before drawing its own
+ * (`drawBlock()`), which only it can tell apart.
+ */
+export function cleanDrawn(root: Element, slotElement: string, slots: readonly string[]): Map<string, Element> {
+  for (const element of [...root.querySelectorAll(ACTIVE)]) element.remove();
+  for (const element of [root, ...root.querySelectorAll("*")]) {
+    for (const attribute of [...element.attributes]) {
+      const name = attribute.name.toLowerCase();
+      if (name.startsWith("on") || name === "srcdoc") element.removeAttribute(attribute.name);
+    }
+  }
+  const places = new Map<string, Element>();
+  for (const place of root.querySelectorAll(`${slotElement}[data-slot]`)) {
+    const slot = place.getAttribute("data-slot") ?? "";
+    if (slots.includes(slot) && !places.has(slot)) places.set(slot, place);
+  }
+  return places;
 }

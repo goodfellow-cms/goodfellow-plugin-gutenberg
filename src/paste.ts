@@ -39,6 +39,22 @@ interface FieldShape {
   type?: string;
   arrayFields?: Record<string, FieldShape>;
   objectFields?: Record<string, FieldShape>;
+  options?: { value?: unknown }[];
+  visible?: boolean;
+  metadata?: { owners?: unknown; style?: unknown };
+}
+
+/**
+ * Classes pasted for a block's Style, without Tailwind's arbitrary values and
+ * properties (`[background-image:url(…)]`, `bg-[url(…)]`), which can say any
+ * CSS, such as a picture from another site: an editor types those themselves,
+ * never a web page they copied from.
+ */
+export function pastedClasses(value: string): string {
+  return value
+    .split(/\s+/)
+    .filter((name) => name && !/[[\]()]/.test(name))
+    .join(" ");
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -60,12 +76,14 @@ function pastedValue(field: FieldShape | undefined, value: unknown, doc: Documen
       return typeof value === "string" ? cleanRichText(value, doc) : undefined;
     case "text":
     case "textarea":
-      return typeof value === "string" ? value : undefined;
+      if (typeof value !== "string") return undefined;
+      return field.metadata?.style === true ? pastedClasses(value) : value;
     case "number":
       return typeof value === "number" && Number.isFinite(value) ? value : undefined;
     case "select":
     case "radio":
-      return ["string", "number", "boolean"].includes(typeof value) || value === null ? value : undefined;
+      // Only one of the field's own choices.
+      return (field.options ?? []).some((option) => option.value === value) ? value : undefined;
     case "array":
       return Array.isArray(value)
         ? value.filter(isPlainObject).map((item) => pastedFields(field.arrayFields ?? {}, item, doc))
@@ -79,14 +97,42 @@ function pastedValue(field: FieldShape | undefined, value: unknown, doc: Documen
   }
 }
 
-/** Pasted values for the fields there are, each as its field takes it. */
+/**
+ * Pasted values for the fields there are, each as its field takes it. Fields
+ * editors don't see (`visible: false`, which the block's `resolveData` fills
+ * in, such as the Code block's highlighted HTML) and ones only owners choose
+ * (`metadata.owners`, such as Custom HTML's `sanitize`) take their starting
+ * values, since a web page could otherwise put them there unseen.
+ */
 function pastedFields(fields: Record<string, FieldShape>, values: Record<string, unknown>, doc: Document) {
   return Object.fromEntries(
     Object.entries(values).flatMap(([name, value]) => {
-      const kept = pastedValue(fields[name], value, doc);
+      const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
+      if (field?.visible === false || field?.metadata?.owners === true) return [];
+      const kept = pastedValue(field, value, doc);
       return kept === undefined ? [] : [[name, kept]];
     }),
   );
+}
+
+/**
+ * The styling options pasted block markup names, as Gutenberg keeps them: the
+ * theme's colors and sizes by their names, `style` as an object, whose values
+ * `classesFromStyles()` checks, Hide's choice, and extra classes without
+ * arbitrary values. Nothing else the markup says is kept.
+ */
+function pastedStyles(attributes: Record<string, unknown>): Record<string, unknown> {
+  const named = (value: unknown) => typeof value === "string" && /^[a-z0-9-]{1,64}$/.test(value);
+  const visibility = isPlainObject(attributes.metadata) ? attributes.metadata.blockVisibility : undefined;
+  const extra = typeof attributes.className === "string" ? pastedClasses(attributes.className) : "";
+  return {
+    ...(named(attributes.textColor) && { textColor: attributes.textColor }),
+    ...(named(attributes.backgroundColor) && { backgroundColor: attributes.backgroundColor }),
+    ...(named(attributes.fontSize) && { fontSize: attributes.fontSize }),
+    ...(isPlainObject(attributes.style) && { style: attributes.style }),
+    ...(isPlainObject(visibility) && { metadata: { blockVisibility: visibility } }),
+    ...(extra && { className: extra }),
+  };
 }
 
 /**
@@ -101,16 +147,19 @@ function siteBlocks(blocks: BlockInstance[], description: Description, names: Bl
     .map((block) => {
       const innerBlocks = siteBlocks(block.innerBlocks, description, names, doc);
       if (block.name === SLOT_BLOCK) return { ...block, innerBlocks };
-      const fields = (description.blocks[names.fromGutenberg(block.name) as string]?.fields ?? {}) as Record<
-        string,
-        FieldShape
-      >;
+      const type = names.fromGutenberg(block.name) as string;
+      const fields = (Object.hasOwn(description.blocks, type) ? description.blocks[type]?.fields : undefined) ?? {};
       const given = (block.attributes as { props?: unknown }).props;
       const props = isPlainObject(given) ? given : {};
-      const kept = pastedFields(fields, props, doc);
+      const kept = pastedFields(fields as Record<string, FieldShape>, props, doc);
       return {
         ...block,
-        attributes: { ...block.attributes, props: typeof props.id === "string" ? { id: props.id, ...kept } : kept },
+        // Only what styling options keep, each checked as they're read (`classesFromStyles()`), never the rest of
+        // what the markup says.
+        attributes: {
+          ...pastedStyles(block.attributes as Record<string, unknown>),
+          props: typeof props.id === "string" ? { id: props.id, ...kept } : kept,
+        },
         innerBlocks,
       };
     });

@@ -10,6 +10,7 @@ import type { ComponentData } from "@puckeditor/core";
 import { describe, expect, it } from "vitest";
 import {
   attributeWithText,
+  cleanDrawn,
   inPlaceFields,
   placeInPlace,
   readValue,
@@ -110,6 +111,35 @@ describe("text edited in place", () => {
     expect(attributeWithText("href", marker, [{ marker, text: " https://example.org/\n" }])).toBe("https://example.org/");
     expect(attributeWithText("HREF", marker, [{ marker, text: "\tjavascript:x" }])).toBe("");
     expect(attributeWithText("onmouseover", `a${marker}`, [{ marker, text: "x" }])).toBe("a");
+  });
+
+  it("reads an address as browsers do, control characters at its ends included, and puts no text in a style", () => {
+    const element = document.createElement("div");
+    const fields = [{ name: "text", type: "text", label: "Text" }] as const;
+    const marker = (withMarkers({ text: "x" }, fields).text as string) ?? "";
+    for (const text of ["\u0001//evil.example/p", "\u001f\\\\evil.example/p", "a\u0000b:x"]) {
+      expect(attributeWithText("href", marker, [{ marker, text }]), JSON.stringify(text)).toBe("");
+    }
+    element.innerHTML = `<style>p::after { content: "${marker}" }</style><p>${marker}</p>`;
+    placeInPlace(element, fields, { text: "} body { background: url(https://evil.example/) } p {" });
+    expect(element.querySelector("style")?.textContent).toBe('p::after { content: "" }');
+  });
+
+  it("shows a drawing without what would style or run in the editor's page, and only its own slots' first places", () => {
+    const element = document.createElement("div");
+    element.innerHTML = [
+      '<style>.components-button { display: none }</style><link rel="stylesheet" href="https://evil.example/a.css">',
+      '<img src="/media/a.jpg" onerror="alert(1)" alt=""><iframe srcdoc="<p>x</p>"></iframe>',
+      // Two places for one slot, and one for a slot the block hasn't.
+      '<gf-slot data-slot="content" id="first"></gf-slot><gf-slot data-slot="content" id="second"></gf-slot>',
+      '<gf-slot data-slot="other"></gf-slot>',
+    ].join("");
+    const places = cleanDrawn(element, "gf-slot", ["content"]);
+    expect(element.querySelector("style, link")).toBeNull();
+    expect(element.querySelector("img")?.hasAttribute("onerror")).toBe(false);
+    expect(element.querySelector("iframe")?.hasAttribute("srcdoc")).toBe(false);
+    expect([...places.keys()]).toEqual(["content"]);
+    expect(places.get("content")?.id).toBe("first");
   });
 
   it("checks an address once all its fields' text is in it, and keeps addresses with no scheme of their own", () => {

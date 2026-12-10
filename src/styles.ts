@@ -226,9 +226,16 @@ function hasParts(value: string): boolean {
   return false;
 }
 
-/** Whether an arbitrary value is a color rather than a length. */
+/**
+ * Whether an arbitrary value is a color rather than a length: a hex color, or
+ * a color function whose arguments are numbers, units, color spaces' names,
+ * and their separators, with nothing that could end Tailwind's brackets or the
+ * class and start CSS of its own (`rgb(0)] [background-image:url(…)]`).
+ */
 function isColor(value: string): boolean {
-  return /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(.*\))$/i.test(value.trim());
+  const color = value.trim();
+  if (!isSafeValue(color)) return false;
+  return /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\([a-z0-9\s.,%/+-]*\))$/i.test(color);
 }
 
 /** Whether a value is safe in a class: no characters that end one or break Tailwind's brackets. */

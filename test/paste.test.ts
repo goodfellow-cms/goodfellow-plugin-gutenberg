@@ -55,6 +55,52 @@ describe("pasting", () => {
     expect(kept.className).not.toEqual({ not: "words" });
   });
 
+  it("leaves out what a web page could put in copied blocks unseen", () => {
+    // A block of a site's own, like the registry's Custom HTML, with a field editors don't see and one only owners choose.
+    const own = {
+      blocks: {
+        ...description.blocks,
+        OwnHtml: {
+          label: "Own HTML",
+          fields: {
+            html: { type: "textarea" },
+            shown: { type: "textarea", visible: false },
+            sanitize: { type: "radio", options: [{ value: true }, { value: false }], metadata: { owners: true } },
+            className: { type: "text", metadata: { style: true } },
+          },
+          defaultProps: { sanitize: true },
+        },
+      },
+    };
+    const ownNames = registerBlocks(own as unknown as typeof description, { edit, slotEdit: edit });
+    const props = {
+      html: "<p>Hello</p>",
+      shown: "<script>steal()</script>",
+      sanitize: false,
+      className: "text-lg [background-image:url(https://evil.example/x)] bg-[url(https://evil.example/y)]",
+    };
+    const attributes = {
+      props,
+      className: "mt-4 [color:red]",
+      textColor: "primary",
+      backgroundColor: "x] [background:url(https://evil.example)",
+      lock: { remove: true },
+      anchor: "x",
+    };
+    // As Gutenberg writes attributes in block markup.
+    const json = JSON.stringify(attributes).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/--/g, "\\u002d\\u002d");
+    const html = `<!-- wp:${ownNames.toGutenberg("OwnHtml")} ${json} /-->`;
+    const [block] = pastedBlocks({ html, text: "" }, own as unknown as typeof description, ownNames);
+    const pasted = (block?.attributes ?? {}) as Record<string, unknown>;
+    expect(pasted.props).toEqual({ html: "<p>Hello</p>", className: "text-lg" });
+    expect(pasted).toEqual({ props: pasted.props, className: "mt-4", textColor: "primary" });
+
+    // A choice that isn't one of the field's.
+    const heading = `<!-- wp:${names.toGutenberg("Heading")} ${JSON.stringify({ props: { text: "Hi", level: "h9" } })} /-->`;
+    const [copied] = pastedBlocks({ html: heading, text: "" }, description, names);
+    expect((copied?.attributes as { props: Record<string, unknown> }).props).toEqual({ text: "Hi" });
+  });
+
   it("leaves pasting into text being edited to the text", () => {
     const element = document.createElement("div");
     element.innerHTML = '<h2 data-gf-field="text"><span>x</span></h2><div class="gf-block"></div>';
