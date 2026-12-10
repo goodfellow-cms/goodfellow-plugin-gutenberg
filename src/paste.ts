@@ -39,6 +39,7 @@ interface FieldShape {
   type?: string;
   arrayFields?: Record<string, FieldShape>;
   objectFields?: Record<string, FieldShape>;
+  defaultItemProps?: Record<string, unknown>;
   options?: { value?: unknown }[];
   visible?: boolean;
   metadata?: { owners?: unknown; style?: unknown };
@@ -61,13 +62,24 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function plainOrEmpty(value: unknown): Record<string, unknown> {
+  return isPlainObject(value) ? value : {};
+}
+
 /**
  * A value pasted for a field, as the field takes it: rich text cleaned as
  * typed rich text is, words as words, lists and objects field by field, and
  * `undefined` for anything else, which is left out. Slots are blocks of their
- * own, never props.
+ * own, never props. `starting` is the field's starting value, whose parts
+ * fill in an object's or a list item's unseen fields.
  */
-function pastedValue(field: FieldShape | undefined, value: unknown, doc: Document, name: string): unknown {
+function pastedValue(
+  field: FieldShape | undefined,
+  value: unknown,
+  doc: Document,
+  name: string,
+  starting?: unknown,
+): unknown {
   switch (field?.type) {
     case undefined:
     case "slot":
@@ -87,10 +99,14 @@ function pastedValue(field: FieldShape | undefined, value: unknown, doc: Documen
       return (field.options ?? []).some((option) => option.value === value) ? value : undefined;
     case "array":
       return Array.isArray(value)
-        ? value.filter(isPlainObject).map((item) => pastedFields(field.arrayFields ?? {}, item, doc))
+        ? value
+            .filter(isPlainObject)
+            .map((item) => pastedFields(field.arrayFields ?? {}, item, doc, plainOrEmpty(field.defaultItemProps)))
         : undefined;
     case "object":
-      return isPlainObject(value) ? pastedFields(field.objectFields ?? {}, value, doc) : undefined;
+      return isPlainObject(value)
+        ? pastedFields(field.objectFields ?? {}, value, doc, plainOrEmpty(starting))
+        : undefined;
     default:
       // The site's own fields, such as media and tables, which the editor checks against the block's fields when
       // it's published (`checkEditedData()`).
@@ -103,8 +119,9 @@ function pastedValue(field: FieldShape | undefined, value: unknown, doc: Documen
  * editors don't see (`visible: false`, which the block's `resolveData` fills
  * in, such as the Code block's highlighted HTML) and ones only owners choose
  * (`metadata.owners`, such as Custom HTML's `sanitize`) take their starting
- * values (`defaults`, the block's own for its top-level fields), since a web
- * page could otherwise put them there unseen. Pasted props replace the
+ * values (`defaults`: the block's own, and within objects and list items,
+ * the object's starting value and the list's new items'), since a web page
+ * could otherwise put them there unseen. Pasted props replace the
  * block's whole `props`, so those values are written, not left to Gutenberg.
  */
 function pastedFields(
@@ -118,12 +135,13 @@ function pastedFields(
     Object.entries(values).flatMap(([name, value]) => {
       const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
       if (unseen(field)) return [];
-      const pastedOne = pastedValue(field, value, doc, name);
+      const starting = Object.hasOwn(defaults, name) ? defaults[name] : undefined;
+      const pastedOne = pastedValue(field, value, doc, name, starting);
       return pastedOne === undefined ? [] : [[name, pastedOne]];
     }),
   );
   for (const [name, field] of Object.entries(fields)) {
-    if (unseen(field) && Object.hasOwn(defaults, name)) kept[name] = defaults[name];
+    if (unseen(field) && Object.hasOwn(defaults, name)) kept[name] = structuredClone(defaults[name]);
   }
   return kept;
 }

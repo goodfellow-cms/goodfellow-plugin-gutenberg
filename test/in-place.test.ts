@@ -134,6 +134,8 @@ describe("text edited in place", () => {
       '<a id="script" href=" java\tscript:x()">a</a><a id="page" href="/about">b</a><img id="pixel" src="data:image/png;base64,AA==" alt="">',
       '<form action="https://evil.example"><input></form><svg><a><animate attributeName="href" to="javascript:x()"/></a></svg>',
       '<div id="cover" style="position: fixed; inset: 0"></div><div id="spelled" style="posit\\ion: fixed"></div>',
+      '<div id="varied" style="--p: fixed; position: var(--p); inset: 0"></div><div id="loud" style="position: FIXED !important"></div>',
+      '<div id="placed" style="position: relative; top: 1px"></div>',
       '<div id="styled" style="color: red; padding: 1rem"></div>',
       // Two places for one slot, and one for a slot the block hasn't.
       '<gf-slot data-slot="content" id="first"></gf-slot><gf-slot data-slot="content" id="second"></gf-slot>',
@@ -148,6 +150,9 @@ describe("text edited in place", () => {
     expect(element.querySelector("#pixel")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
     expect(element.querySelector("#cover")?.hasAttribute("style")).toBe(false);
     expect(element.querySelector("#spelled")?.hasAttribute("style")).toBe(false);
+    expect(element.querySelector("#varied")?.hasAttribute("style")).toBe(false);
+    expect(element.querySelector("#loud")?.hasAttribute("style")).toBe(false);
+    expect(element.querySelector("#placed")?.getAttribute("style")).toBe("position: relative; top: 1px");
     expect(element.querySelector("#styled")?.getAttribute("style")).toBe("color: red; padding: 1rem");
     expect([...places.keys()]).toEqual(["content"]);
     expect(places.get("content")?.id).toBe("first");

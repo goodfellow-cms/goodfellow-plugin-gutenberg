@@ -290,8 +290,17 @@ function runsScript(address: string): boolean {
  * (`position: fixed` or `sticky`), and old browsers' scripts in CSS.
  */
 function stylesBeyondBlock(style: string): boolean {
-  return /\\|\/\*|position\s*:\s*(fixed|sticky)|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(style);
+  if (/\\|\/\*|expression\s*\(|javascript:|-moz-binding|behavior\s*:/i.test(style)) return true;
+  // Any position but the plain keywords that keep it in the canvas, however it's spelled (`var()` included).
+  return style.split(";").some((declaration) => {
+    const colon = declaration.indexOf(":");
+    if (colon < 0 || declaration.slice(0, colon).trim().toLowerCase() !== "position") return false;
+    return !CANVAS_POSITIONS.has(declaration.slice(colon + 1).trim().toLowerCase());
+  });
 }
+
+/** Positions a drawn block may use: unlike fixed and sticky, none of them takes it out of the canvas. */
+const CANVAS_POSITIONS = new Set(["static", "relative", "absolute"]);
 
 /**
  * A block's drawing as the editor shows it, cleaned before it's in the page
@@ -299,8 +308,10 @@ function stylesBeyondBlock(style: string): boolean {
  * elements that would style, run, or frame anything in the editor's own page
  * rather than the block (a `<style>` could restyle Gutenberg's controls),
  * `on…` attributes, frames' own documents (`srcdoc`), addresses that run a
- * script, and inline styles that could place the block over the editor. Gives the places for its slots by slot: the first
- * for each of the block's own slots, never a slot it hasn't. The admin panel
+ * script, and inline styles that could place the block over the editor
+ * (fixed, sticky, or any position other than a plain keyword that keeps it
+ * in the canvas). Gives the places for its slots by slot: the first for each of the
+ * block's own slots, never a slot it hasn't. The admin panel
  * takes out places the block's own markup made before drawing its own
  * (`drawBlock()`), which only it can tell apart.
  */

@@ -67,8 +67,23 @@ describe("pasting", () => {
             shown: { type: "textarea", visible: false },
             sanitize: { type: "radio", options: [{ value: true }, { value: false }], metadata: { owners: true } },
             className: { type: "text" },
+            settings: {
+              type: "object",
+              objectFields: {
+                enabled: { type: "radio", options: [{ value: true }, { value: false }], metadata: { owners: true } },
+                label: { type: "text" },
+              },
+            },
+            items: {
+              type: "array",
+              arrayFields: {
+                safe: { type: "radio", options: [{ value: true }, { value: false }], metadata: { owners: true } },
+                title: { type: "text" },
+              },
+              defaultItemProps: { safe: true },
+            },
           },
-          defaultProps: { sanitize: true },
+          defaultProps: { sanitize: true, settings: { enabled: true } },
         },
       },
     };
@@ -78,6 +93,8 @@ describe("pasting", () => {
       shown: "<script>steal()</script>",
       sanitize: false,
       className: "text-lg [background-image:url(https://evil.example/x)] bg-[url(https://evil.example/y)]",
+      settings: { enabled: false, label: "x" },
+      items: [{ safe: false, title: "a" }],
     };
     const attributes = {
       props,
@@ -99,8 +116,15 @@ describe("pasting", () => {
     const html = `<!-- wp:${ownNames.toGutenberg("OwnHtml")} ${json} /-->`;
     const [block] = pastedBlocks({ html, text: "" }, own as unknown as typeof description, ownNames);
     const pasted = (block?.attributes ?? {}) as Record<string, unknown>;
-    // The owners' setting at the block's own starting value, written, since pasted props replace the block's.
-    expect(pasted.props).toEqual({ html: "<p>Hello</p>", className: "text-lg", sanitize: true });
+    // The owners' settings at their starting values, written, since pasted props replace the block's: the block's
+    // own, an object's from the block's, and a list item's from the list's new items.
+    expect(pasted.props).toEqual({
+      html: "<p>Hello</p>",
+      className: "text-lg",
+      sanitize: true,
+      settings: { label: "x", enabled: true },
+      items: [{ title: "a", safe: true }],
+    });
     expect(pasted).toEqual({
       props: pasted.props,
       className: "mt-4",
