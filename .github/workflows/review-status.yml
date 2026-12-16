@@ -19,8 +19,10 @@
 # and it can be run by hand (Actions → Review status → Run workflow), as claude-review.yml does once a review ends.
 # It sets a status only when it changes.
 #
-# Every run, whatever started it, checks every open pull request, one run at a time: a run never reads while another
-# is about to write, and where GitHub drops a waiting run for a newer one, the newer one checks everything too.
+# Every run, whatever started it, checks the open pull requests, one run at a time: a run never reads while another
+# is about to write, and where GitHub drops a waiting run for a newer one, the newer one checks everything too. A run
+# checks at most MAX_PULL_REQUESTS of them, branches here first and then the most recently updated, so pull requests
+# from forks, which anyone can open, can't hold the one run past its time and leave the rest unchecked.
 #
 # Where open pull requests share a head commit, each status says what the one furthest from passing needs.
 #
@@ -67,6 +69,8 @@ jobs:
           REPO: ${{ github.repository }}
           # Whether Claude reviews here at all; the secret itself never reaches the script.
           CLAUDE_REVIEWS: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          # How many open pull requests one run checks, which a run does well within its ten minutes.
+          MAX_PULL_REQUESTS: 40
         run: |
           set -euo pipefail
           shopt -s inherit_errexit
@@ -239,7 +243,14 @@ jobs:
           while IFS= read -r pr; do
             if [ -n "$pr" ]; then listed[$(jq -r .number <<<"$pr")]=$pr; fi
           done <<<"$list"
-          heads=$(for pr in "${listed[@]}"; do jq -r '"\(.head.sha) \(.number)"' <<<"$pr"; done)
+          max=$MAX_PULL_REQUESTS
+          checked=$(for pr in "${listed[@]}"; do
+            jq -r --arg repo "$REPO" '"\(if .head.repo.full_name == $repo then 0 else 1 end) \(.updated_at) \(.number)"' <<<"$pr"
+          done | sort -k1,1n -k2,2r | head -n "$max" | cut -d ' ' -f 3)
+          if [ "${#listed[@]}" -gt "$max" ]; then
+            echo "Checking $max of ${#listed[@]} open pull requests: branches here first, then the most recently updated."
+          fi
+          heads=$(for number in $checked; do jq -r '"\(.head.sha) \(.number)"' <<<"${listed[$number]}"; done)
           for sha in $(cut -d ' ' -f 1 <<<"$heads" | sort -u); do
             numbers=$(awk -v sha="$sha" '$1 == sha { print $2 }' <<<"$heads")
             # shellcheck disable=SC2086 # one argument a pull request
