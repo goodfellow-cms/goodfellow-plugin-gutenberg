@@ -223,12 +223,21 @@ body {
  * A drawn block is the containing block and stacking context of everything in
  * it, whatever its classes do, such as additional CSS classes the site's styles
  * make fixed: what they place is placed from the block, not the canvas, and
- * stacked with it, under the editor's own toolbars and popovers. It isn't
- * clipped, since that would clip its slots' blocks' controls and anything the
- * drawing shows past its edges, so an offset can still show it past them.
+ * stacked with it, under the editor's own toolbars and popovers. A transform
+ * does both and leaves the block in the flow as on the site, its margins and
+ * floats included. It isn't clipped, since that would clip its slots' blocks'
+ * controls and anything the drawing shows past its edges, so an offset can
+ * still show it over the blocks beside it. The block under the pointer or the
+ * focus comes above the others, so menus and controls in its slots show over
+ * the blocks after it.
  */
 .gf-block-html {
-  contain: layout;
+  position: relative;
+  transform: translate(0);
+}
+
+.gf-block-html:is(:hover, :focus-within) {
+  z-index: 1;
 }
 
 /* Text edited in place: where it is in the block, with what it's for while it's empty. */

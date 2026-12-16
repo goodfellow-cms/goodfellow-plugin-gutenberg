@@ -38,18 +38,6 @@ async function placed(type: string, props: Record<string, unknown>) {
 }
 
 
-/** The `contain` the editor's stylesheet gives a drawn block: the last in its own rules, without comments. */
-function effectiveContain(css: string): string | undefined {
-  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  let found: string | undefined;
-  for (const rule of bare.matchAll(/(?:^|[}\s])\.gf-block-html\s*\{([^}]*)\}/g)) {
-    for (const declaration of (rule[1] ?? "").split(";")) {
-      const match = /^\s*contain\s*:\s*(.*?)\s*(?:!important\s*)?$/i.exec(declaration);
-      if (match) found = match[1]?.toLowerCase();
-    }
-  }
-  return found;
-}
 describe("text edited in place", () => {
   it("is the heading itself, holding its text", async () => {
     const { element, editing, fields } = await placed("Heading", { text: "Welcome", level: "h2" });
@@ -172,19 +160,6 @@ describe("text edited in place", () => {
     expect(places.get("content")?.id).toBe("first");
   });
 
-  it("places whatever a drawing's classes place from the drawn block, which holds it in its own layout", () => {
-    // Classes the site's styles make fixed, such as additional CSS classes, can't be told apart from the rest, so
-    // the editor's stylesheet makes the drawn block the containing block and stacking context of all it holds.
-    expect(effectiveContain(readFileSync(join(import.meta.dirname, "../src/editor.css"), "utf8"))).toMatch(
-      /^(?:strict|content|(?:[a-z-]+\s+)*layout(?:\s+[a-z-]+)*)$/,
-    );
-    // What it reads: the last `contain` of the block's own rules, comments left out.
-    expect(effectiveContain(".gf-block-html { /* contain: layout; */ }")).toBeUndefined();
-    expect(effectiveContain(".gf-block-html { contain: layout; contain: none; }")).toBe("none");
-    expect(effectiveContain(".gf-block-html { contain: layout; }\n.gf-block-html { contain: none }")).toBe("none");
-    expect(effectiveContain(".gf-block-html { contain: layout; }\n.gf-block-html p { contain: none }")).toBe("layout");
-  });
-
   it("draws a block into the page only once its drawing is clean", async () => {
     const element = document.createElement("div");
     document.body.append(element);
@@ -272,5 +247,29 @@ describe("text edited in place", () => {
   it("is only the fields Puck edits in place too", () => {
     expect(inPlaceFields(description.blocks.Heading?.fields ?? {}).map((field) => field.name)).toEqual(["text"]);
     expect(inPlaceFields(description.blocks.Image?.fields ?? {})).toEqual([]);
+  });
+});
+
+describe("a drawn block on the canvas", () => {
+  it("places and stacks what its drawing's classes place, and flows as on the site", () => {
+    // Classes the site's styles make fixed, such as additional CSS classes, can't be told apart from the rest, so
+    // the editor's stylesheet makes the drawn block the containing block and stacking context of all it holds.
+    const style = document.createElement("style");
+    style.textContent = readFileSync(join(import.meta.dirname, "../src/editor.css"), "utf8");
+    const block = document.createElement("div");
+    block.className = "gf-block-html";
+    document.head.append(style);
+    document.body.append(block);
+    try {
+      const computed = getComputedStyle(block);
+      expect(computed.transform).not.toMatch(/^(?:none)?$/);
+      expect(computed.position).toBe("relative");
+      // No layout, paint or size containment, which would change how its margins and floats flow, or clip it.
+      expect(computed.getPropertyValue("contain")).toMatch(/^(?:none|style)?$/);
+      expect(computed.overflow).toMatch(/^(?:visible)?$/);
+    } finally {
+      style.remove();
+      block.remove();
+    }
   });
 });
