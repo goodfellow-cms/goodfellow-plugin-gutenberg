@@ -22,10 +22,10 @@
 # Every run, whatever started it, checks the open pull requests, one run at a time: a run never reads while another
 # is about to write. A run checks at most MAX_PULL_REQUESTS of them, so pull requests from forks, which anyone can
 # open, can't hold the one run past its time and leave the rest unchecked: those its event names (by number, or by
-# head commit for CodeRabbit's check), then the rest in turn, branches here before forks, each run taking up where the
-# last finished run left off (by how many runs of this workflow have succeeded, which a run that skips this job or
-# fails doesn't add to). So every open pull request is checked within a few runs, including one whose waiting run
-# GitHub dropped for a newer one, and one whose thread was resolved without its pull request changing.
+# head commit for CodeRabbit's check), then the rest in turn, branches here before forks, from a starting point that
+# moves every ten minutes to a place drawn from a hash of the time, so no pattern of skipped or failed runs leaves the
+# same ones out each time. So every open pull request is soon checked, including one whose waiting run GitHub dropped
+# for a newer one, and one whose thread was resolved without its pull request changing.
 #
 # Where open pull requests share a head commit, each status says what the one furthest from passing needs.
 #
@@ -275,9 +275,11 @@ jobs:
           # The rest in turn: a window of what room is left, starting where this run's turn falls, wrapping round.
           # awk reads all its input, so the pipe never closes on a writer (which pipefail would make fail the run).
           if [ "$count" -gt 0 ] && [ "$room" -gt 0 ]; then
-            # The turn moves on one window every ten minutes, as the schedule runs, by the clock, so it needs no
-            # stored state and no count that an API could cap; runs within the same ten minutes share a window.
-            offset=$(( ($(date +%s) / 600 * room) % count ))
+            # Each ten minutes, by the clock, starts the window somewhere new, from a hash of which ten minutes it is,
+            # so it needs no stored state or count, and no pattern of runs that GitHub skips, or that events take,
+            # lands on the same window each time; runs within the same ten minutes share a window.
+            slot=$(( $(date +%s) / 600 ))
+            offset=$(( 0x$(printf '%s' "$slot" | sha256sum | cut -c 1-8) % count ))
             turn=$(awk -v start="$offset" -v room="$room" -v count="$count" \
               '{ at = (NR - 1 - start + count) % count; if (at < room) print }' <<<"$rest")
           else
