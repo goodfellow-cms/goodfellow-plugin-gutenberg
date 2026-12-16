@@ -23,8 +23,9 @@
 # is about to write. A run checks at most MAX_PULL_REQUESTS of them, so pull requests from forks, which anyone can
 # open, can't hold the one run past its time and leave the rest unchecked: those its event names (by number, or by
 # head commit for CodeRabbit's check), then the rest in turn, branches here before forks, each run taking up where the
-# last left off (by its run number). So every open pull request is checked within a few runs, including one whose
-# waiting run GitHub dropped for a newer one, and one whose thread was resolved without its pull request changing.
+# last finished run left off (by how many runs of this workflow have succeeded, which a run that skips this job or
+# fails doesn't add to). So every open pull request is checked within a few runs, including one whose waiting run
+# GitHub dropped for a newer one, and one whose thread was resolved without its pull request changing.
 #
 # Where open pull requests share a head commit, each status says what the one furthest from passing needs.
 #
@@ -59,6 +60,8 @@ jobs:
     # A call that hangs would hold the group, and every status with it, for GitHub's six hours.
     timeout-minutes: 10
     permissions:
+      # To count this workflow's finished runs, which say where the next run's turn starts.
+      actions: read
       checks: read
       contents: read
       issues: read
@@ -80,8 +83,6 @@ jobs:
             ${{ github.event.pull_request.number }}
             ${{ join(github.event.check_run.pull_requests.*.number, ' ') }}
           EVENT_SHA: ${{ github.event.check_run.head_sha }}
-          # Where in the rest this run starts, so runs take turns.
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           shopt -s inherit_errexit
@@ -276,7 +277,11 @@ jobs:
           # The rest in turn: a window of what room is left, starting where this run's turn falls, wrapping round.
           # awk reads all its input, so the pipe never closes on a writer (which pipefail would make fail the run).
           if [ "$count" -gt 0 ] && [ "$room" -gt 0 ]; then
-            offset=$(( (${RUN_NUMBER:-0} * room) % count ))
+            # Each finished run moved the turn on by one window, so consecutive runs cover every pull request; a
+            # run that fails leaves the turn where it was. Read before the loop, so a failure to read it fails the run.
+            done_runs=$(gh api "repos/$REPO/actions/workflows/review-status.yml/runs?status=success&per_page=1" \
+              --jq .total_count)
+            offset=$(( (done_runs * room) % count ))
             turn=$(awk -v start="$offset" -v room="$room" -v count="$count" \
               '{ at = (NR - 1 - start + count) % count; if (at < room) print }' <<<"$rest")
           else
