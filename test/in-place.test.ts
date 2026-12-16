@@ -3,6 +3,7 @@
  * them: each field marked `contentEditable` comes out of the drawing as an
  * element of its own, wherever the block puts it, holding its value.
  */
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GoodfellowConfig } from "@goodfellow-cms/core";
 import { describeSite } from "@goodfellow-cms/react";
@@ -35,6 +36,7 @@ async function placed(type: string, props: Record<string, unknown>) {
   element.innerHTML = html;
   return { element, fields, editing: placeInPlace(element, fields, full) };
 }
+
 
 describe("text edited in place", () => {
   it("is the heading itself, holding its text", async () => {
@@ -245,5 +247,29 @@ describe("text edited in place", () => {
   it("is only the fields Puck edits in place too", () => {
     expect(inPlaceFields(description.blocks.Heading?.fields ?? {}).map((field) => field.name)).toEqual(["text"]);
     expect(inPlaceFields(description.blocks.Image?.fields ?? {})).toEqual([]);
+  });
+});
+
+describe("a drawn block on the canvas", () => {
+  it("places and stacks what its drawing's classes place, and flows as on the site", () => {
+    // Classes the site's styles make fixed, such as additional CSS classes, can't be told apart from the rest, so
+    // the editor's stylesheet makes the drawn block the containing block and stacking context of all it holds.
+    const style = document.createElement("style");
+    style.textContent = readFileSync(join(import.meta.dirname, "../src/editor.css"), "utf8");
+    const block = document.createElement("div");
+    block.className = "gf-block-html";
+    document.head.append(style);
+    document.body.append(block);
+    try {
+      const computed = getComputedStyle(block);
+      expect(computed.transform).not.toMatch(/^(?:none)?$/);
+      expect(computed.position).toBe("relative");
+      // No layout, paint or size containment, which would change how its margins and floats flow, or clip it.
+      expect(computed.getPropertyValue("contain")).toMatch(/^(?:none|style)?$/);
+      expect(computed.overflow).toMatch(/^(?:visible)?$/);
+    } finally {
+      style.remove();
+      block.remove();
+    }
   });
 });
