@@ -60,8 +60,6 @@ jobs:
     # A call that hangs would hold the group, and every status with it, for GitHub's six hours.
     timeout-minutes: 10
     permissions:
-      # To count this workflow's finished runs, which say where the next run's turn starts.
-      actions: read
       checks: read
       contents: read
       issues: read
@@ -277,11 +275,9 @@ jobs:
           # The rest in turn: a window of what room is left, starting where this run's turn falls, wrapping round.
           # awk reads all its input, so the pipe never closes on a writer (which pipefail would make fail the run).
           if [ "$count" -gt 0 ] && [ "$room" -gt 0 ]; then
-            # Each finished run moved the turn on by one window, so consecutive runs cover every pull request; a
-            # run that fails leaves the turn where it was. Read before the loop, so a failure to read it fails the run.
-            done_runs=$(gh api "repos/$REPO/actions/workflows/review-status.yml/runs?status=success&per_page=1" \
-              --jq .total_count)
-            offset=$(( (done_runs * room) % count ))
+            # The turn moves on one window every ten minutes, as the schedule runs, by the clock, so it needs no
+            # stored state and no count that an API could cap; runs within the same ten minutes share a window.
+            offset=$(( ($(date +%s) / 600 * room) % count ))
             turn=$(awk -v start="$offset" -v room="$room" -v count="$count" \
               '{ at = (NR - 1 - start + count) % count; if (at < room) print }' <<<"$rest")
           else
