@@ -3,6 +3,7 @@
  * them: each field marked `contentEditable` comes out of the drawing as an
  * element of its own, wherever the block puts it, holding its value.
  */
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GoodfellowConfig } from "@goodfellow-cms/core";
 import { describeSite } from "@goodfellow-cms/react";
@@ -156,6 +157,14 @@ describe("text edited in place", () => {
     expect(element.querySelector("#styled")?.getAttribute("style")).toBe("color: red; padding: 1rem");
     expect([...places.keys()]).toEqual(["content"]);
     expect(places.get("content")?.id).toBe("first");
+  });
+
+  it("keeps whatever a drawing's classes place inside the drawn block, which holds it in its own layout", () => {
+    // Classes the site's styles make fixed, such as additional CSS classes, can't be told apart from the rest, so
+    // the editor's stylesheet makes the drawn block the containing block and stacking context of all it holds.
+    const css = readFileSync(join(import.meta.dirname, "../src/editor.css"), "utf8");
+    const rule = /(?:^|\n)\.gf-block-html\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/(?:^|;|\s)contain:\s*(?:layout|strict|content)\b/);
   });
 
   it("draws a block into the page only once its drawing is clean", async () => {

@@ -219,6 +219,16 @@ body {
   all: revert-layer;
 }
 
+/*
+ * A drawn block stays in its place on the canvas: whatever its classes do, such
+ * as additional CSS classes the site's styles make fixed, it's the containing
+ * block and stacking context of everything in it, so nothing in it can be
+ * placed over the editor.
+ */
+.gf-block-html {
+  contain: layout;
+}
+
 /* Text edited in place: where it is in the block, with what it's for while it's empty. */
 .gf-block-html .gf-in-place {
   outline: none;
