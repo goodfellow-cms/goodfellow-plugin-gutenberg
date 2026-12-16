@@ -21,15 +21,16 @@
 #
 # Every run, whatever started it, checks the open pull requests, one run at a time: a run never reads while another
 # is about to write, and where GitHub drops a waiting run for a newer one, the newer one checks everything too. A run
-# checks at most MAX_PULL_REQUESTS of them, branches here first and then the most recently updated, so pull requests
-# from forks, which anyone can open, can't hold the one run past its time and leave the rest unchecked.
+# checks at most MAX_PULL_REQUESTS of them: the pull request whose event started it, then branches here, then the most
+# recently updated, so pull requests from forks, which anyone can open, can't hold the one run past its time and leave
+# the rest unchecked.
 #
 # Where open pull requests share a head commit, each status says what the one furthest from passing needs.
 #
 # It runs none of the pull request's code: it only reads the pull request, its checks, comments, and review threads
 # through GitHub's API and sets the statuses, so it uses pull_request_target, which can set statuses on pull requests
 # from forks too. Like check_run and schedule, that runs the workflow as the default branch has it. Nothing from the
-# event reaches the script.
+# event reaches the script but the pull request's number.
 name: Review status
 
 on:
@@ -71,6 +72,8 @@ jobs:
           CLAUDE_REVIEWS: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           # How many open pull requests one run checks, which a run does well within its ten minutes.
           MAX_PULL_REQUESTS: 40
+          # The pull request whose event started the run, which it always checks; empty for other events.
+          EVENT_PULL_REQUEST: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           shopt -s inherit_errexit
@@ -244,11 +247,16 @@ jobs:
             if [ -n "$pr" ]; then listed[$(jq -r .number <<<"$pr")]=$pr; fi
           done <<<"$list"
           max=$MAX_PULL_REQUESTS
+          event=0
+          if [[ "${EVENT_PULL_REQUEST:-}" =~ ^[0-9]+$ ]]; then event=$EVENT_PULL_REQUEST; fi
           checked=$(for pr in "${listed[@]}"; do
-            jq -r --arg repo "$REPO" '"\(if .head.repo.full_name == $repo then 0 else 1 end) \(.updated_at) \(.number)"' <<<"$pr"
+            jq -r --arg repo "$REPO" --argjson event "$event" \
+              '"\(if .number == $event then 0 elif .head.repo.full_name == $repo then 1 else 2 end) \(.updated_at) \(.number)"' \
+              <<<"$pr"
           done | sort -k1,1n -k2,2r | head -n "$max" | cut -d ' ' -f 3)
           if [ "${#listed[@]}" -gt "$max" ]; then
-            echo "Checking $max of ${#listed[@]} open pull requests: branches here first, then the most recently updated."
+            echo "Checking $max of ${#listed[@]} open pull requests: the one this run is for, branches here, then the most" \
+              "recently updated."
           fi
           heads=$(for number in $checked; do jq -r '"\(.head.sha) \(.number)"' <<<"${listed[$number]}"; done)
           for sha in $(cut -d ' ' -f 1 <<<"$heads" | sort -u); do
