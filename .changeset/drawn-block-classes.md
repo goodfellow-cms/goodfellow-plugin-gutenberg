@@ -2,4 +2,4 @@
 "goodfellow-plugin-gutenberg": patch
 ---
 
-A drawn block holds what it draws in its own place on the canvas, whatever its classes do, such as additional CSS classes the site's styles make fixed.
+A drawn block places and stacks what it draws from its own block, whatever its classes do, such as additional CSS classes the site's styles make fixed.

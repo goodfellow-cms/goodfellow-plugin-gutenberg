@@ -220,10 +220,12 @@ body {
 }
 
 /*
- * A drawn block stays in its place on the canvas: whatever its classes do, such
- * as additional CSS classes the site's styles make fixed, it's the containing
- * block and stacking context of everything in it, so nothing in it can be
- * placed over the editor.
+ * A drawn block is the containing block and stacking context of everything in
+ * it, whatever its classes do, such as additional CSS classes the site's styles
+ * make fixed: what they place is placed from the block, not the canvas, and
+ * stacked with it, under the editor's own toolbars and popovers. It isn't
+ * clipped, since that would clip its slots' blocks' controls and anything the
+ * drawing shows past its edges, so an offset can still show it past them.
  */
 .gf-block-html {
   contain: layout;
