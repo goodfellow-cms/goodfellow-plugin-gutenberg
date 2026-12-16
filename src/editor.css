@@ -225,11 +225,11 @@ body {
  * make fixed: what they place is placed from the block, not the canvas, and
  * stacked with it, under the editor's own toolbars and popovers. A transform
  * does both and leaves the block in the flow as on the site, its margins and
- * floats included. It isn't clipped, since that would clip its slots' blocks'
- * controls and anything the drawing shows past its edges, so an offset can
- * still show it over the blocks beside it. The block under the pointer or the
- * focus comes above the others, so menus and controls in its slots show over
- * the blocks after it.
+ * floats included, though a fixed background scrolls with the block. It isn't
+ * clipped, since that would clip its slots' blocks' controls and anything the
+ * drawing shows past its edges, so an offset can still show it over the blocks
+ * beside it. The block under the pointer or the focus comes above the others,
+ * so menus and controls in its slots show over the blocks after it.
  */
 .gf-block-html {
   position: relative;
