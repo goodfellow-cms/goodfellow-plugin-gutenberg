@@ -14,6 +14,7 @@ import { createBlock, getDefaultBlockName } from "@wordpress/blocks";
 import { useRegistry } from "@wordpress/data";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { isComposing } from "./composing.js";
 import { type GoodfellowAttributes, type SlotAttributes, withoutHiddenClasses, withStyleClasses } from "./convert.js";
 import { BlockFields, escapeText, pasteRichText } from "./fields.js";
 import {
@@ -211,7 +212,7 @@ export function blockEditors(description: Pick<SiteDescription, "blocks">, names
         editable.addEventListener(
           "keydown",
           (event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+            if (event.key !== "Enter" || event.shiftKey || isComposing(event)) return;
             // Gutenberg's own Enter, which adds a block after this one, is the plugin's to decide on.
             event.stopPropagation();
             if (field.type !== "text") return;

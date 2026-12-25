@@ -10,6 +10,7 @@ import { type Block as BlockInstance, createBlock } from "@wordpress/blocks";
 import { Popover } from "@wordpress/components";
 import { useRegistry } from "@wordpress/data";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { isComposing } from "./composing.js";
 import type { EditorRegistry } from "./paste.js";
 
 /** How many blocks the list shows at once, as Gutenberg's does. */
@@ -66,12 +67,13 @@ export function caretLine(field: HTMLElement): HTMLElement | null {
 export type SlashKey = "next" | "previous" | "choose" | "close";
 
 /**
- * What a key does while the list shows. Nothing while someone is choosing characters with an input method, as in
- * Japanese or Chinese, whose own Enter, arrows and Escape these are: `isComposing` says so, and Safari, which ends
- * the composing just before its Enter, gives that key's `keyCode` as 229.
+ * What a key does while the list shows. Nothing while an input method has the keys (`isComposing()`), nor with
+ * another key held, which is for something else, such as a line break or the field before.
  */
-export function slashKey(event: Pick<KeyboardEvent, "key" | "isComposing" | "keyCode">): SlashKey | undefined {
-  if (event.isComposing || event.keyCode === 229) return undefined;
+export function slashKey(
+  event: Pick<KeyboardEvent, "key" | "isComposing" | "keyCode" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey">,
+): SlashKey | undefined {
+  if (isComposing(event) || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return undefined;
   if (event.key === "ArrowDown") return "next";
   if (event.key === "ArrowUp") return "previous";
   if (event.key === "Enter" || event.key === "Tab") return "choose";
@@ -146,9 +148,9 @@ export function SlashInserter({ content, registry }: { content: RefObject<HTMLEl
     };
     const keys = (event: KeyboardEvent) => {
       const { asking: now, active: current, found: list } = latest.current;
-      if (!now || list.length === 0) return;
-      const does = slashKey(event);
-      if (!does) return;
+      const does = now && slashKey(event);
+      // With no blocks to choose from, the list only says so, and can still be closed.
+      if (!does || (list.length === 0 && does !== "close")) return;
       event.preventDefault();
       event.stopPropagation();
       if (does === "close") setAsking(null);

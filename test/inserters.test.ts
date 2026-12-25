@@ -78,9 +78,16 @@ describe('"/" in text', () => {
 
   it("leaves keys to an input method while it's choosing characters", () => {
     for (const key of ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"]) {
-      expect(slashKey({ key, isComposing: true, keyCode: 13 })).toBeUndefined();
+      expect(slashKey(new KeyboardEvent("keydown", { key, isComposing: true }))).toBeUndefined();
       // Safari says composing has ended by its Enter, but still gives the key as the input method's.
-      expect(slashKey({ key, isComposing: false, keyCode: 229 })).toBeUndefined();
+      expect(slashKey(new KeyboardEvent("keydown", { key, keyCode: 229 }))).toBeUndefined();
+    }
+  });
+
+  it("leaves keys pressed with another to what they're for, such as Shift+Enter for a line break", () => {
+    for (const held of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(slashKey(new KeyboardEvent("keydown", { key: "Enter", ...held }))).toBeUndefined();
+      expect(slashKey(new KeyboardEvent("keydown", { key: "Tab", ...held }))).toBeUndefined();
     }
   });
 

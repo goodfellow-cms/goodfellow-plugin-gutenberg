@@ -7,6 +7,8 @@
  * itself. It isn't trusted, so the browser never submits the form for it.
  */
 
+import { isComposing } from "./composing.js";
+
 /** Input types Enter submits the form from, as browsers' implicit submission does. */
 const SUBMITS_ON_ENTER = new Set([
   "text",
@@ -63,7 +65,7 @@ export function submitFormsInSandbox(doc: Document): () => void {
     submit(button.form, button);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.defaultPrevented || event.isComposing) return;
+    if (event.key !== "Enter" || event.defaultPrevented || isComposing(event)) return;
     const field = event.target as HTMLInputElement | null;
     if (field?.localName !== "input" || !SUBMITS_ON_ENTER.has(field.type) || !field.form) return;
     const form = field.form;
