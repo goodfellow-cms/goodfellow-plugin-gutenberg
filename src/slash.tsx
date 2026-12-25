@@ -10,6 +10,7 @@ import { type Block as BlockInstance, createBlock } from "@wordpress/blocks";
 import { Popover } from "@wordpress/components";
 import { useRegistry } from "@wordpress/data";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { isComposing } from "./composing.js";
 import type { EditorRegistry } from "./paste.js";
 
 /** How many blocks the list shows at once, as Gutenberg's does. */
@@ -60,6 +61,23 @@ export function caretLine(field: HTMLElement): HTMLElement | null {
     element = element.parentElement;
   }
   return element;
+}
+
+/** What a key does to the list, if anything. */
+export type SlashKey = "next" | "previous" | "choose" | "close";
+
+/**
+ * What a key does while the list shows. Nothing while an input method has the keys (`isComposing()`), nor with
+ * another key held, which is for something else, such as a line break or the field before.
+ */
+export function slashKey(
+  event: Pick<KeyboardEvent, "key" | "isComposing" | "keyCode" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey">,
+): SlashKey | undefined {
+  if (isComposing(event) || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return undefined;
+  if (event.key === "ArrowDown") return "next";
+  if (event.key === "ArrowUp") return "previous";
+  if (event.key === "Enter" || event.key === "Tab") return "choose";
+  return event.key === "Escape" ? "close" : undefined;
 }
 
 interface Asking {
@@ -130,21 +148,18 @@ export function SlashInserter({ content, registry }: { content: RefObject<HTMLEl
     };
     const keys = (event: KeyboardEvent) => {
       const { asking: now, active: current, found: list } = latest.current;
-      if (!now || list.length === 0) return;
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        event.stopPropagation();
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        setActive((current + step + list.length) % list.length);
-      } else if (event.key === "Enter" || event.key === "Tab") {
-        event.preventDefault();
-        event.stopPropagation();
+      const does = now && slashKey(event);
+      // With no blocks to choose from, the list only says so, and can still be closed.
+      if (!does || (list.length === 0 && does !== "close")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (does === "close") setAsking(null);
+      else if (does === "choose") {
         const item = list[current];
         if (item) choose(item);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setAsking(null);
+      } else {
+        const step = does === "next" ? 1 : -1;
+        setActive((current + step + list.length) % list.length);
       }
     };
     const leave = () => setAsking(null);

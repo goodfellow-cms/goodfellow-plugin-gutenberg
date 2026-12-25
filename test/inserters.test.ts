@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { iconShapes } from "../src/icons.js";
 import { EDGE, gapAt } from "../src/inserters.js";
-import { caretLine, slashMatches } from "../src/slash.js";
+import { caretLine, slashKey, slashMatches } from "../src/slash.js";
 
 /** Three blocks one under another, 100 pixels tall, the middle one with two blocks of its own in a slot. */
 function page() {
@@ -62,6 +62,33 @@ describe('"/" in text', () => {
     expect(slashMatches(items, "text").map((item) => item.title)).toEqual(["Media and text"]);
     expect(slashMatches(items, "photo").map((item) => item.title)).toEqual(["Image"]);
     expect(slashMatches(items, "").map((item) => item.title)).toEqual(["Heading", "Image", "Gallery", "Media and text"]);
+  });
+
+  it("moves through the list, chooses from it and closes it with the keyboard", () => {
+    const key = (name: string) => slashKey(new KeyboardEvent("keydown", { key: name }));
+    expect(["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape", "a"].map(key)).toEqual([
+      "next",
+      "previous",
+      "choose",
+      "choose",
+      "close",
+      undefined,
+    ]);
+  });
+
+  it("leaves keys to an input method while it's choosing characters", () => {
+    for (const key of ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"]) {
+      expect(slashKey(new KeyboardEvent("keydown", { key, isComposing: true }))).toBeUndefined();
+      // Safari says composing has ended by its Enter, but still gives the key as the input method's.
+      expect(slashKey(new KeyboardEvent("keydown", { key, keyCode: 229 }))).toBeUndefined();
+    }
+  });
+
+  it("leaves keys pressed with another to what they're for, such as Shift+Enter for a line break", () => {
+    for (const held of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+      expect(slashKey(new KeyboardEvent("keydown", { key: "Enter", ...held }))).toBeUndefined();
+      expect(slashKey(new KeyboardEvent("keydown", { key: "Tab", ...held }))).toBeUndefined();
+    }
   });
 
   it("reads the line the caret is on", () => {

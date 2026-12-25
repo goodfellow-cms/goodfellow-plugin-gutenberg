@@ -21,8 +21,8 @@ function form(html: string) {
   return { element, submits };
 }
 
-function enter(field: Element) {
-  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+function enter(field: Element, init: KeyboardEventInit = {}) {
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
 }
 
 describe("forms in the sandbox", () => {
@@ -38,6 +38,15 @@ describe("forms in the sandbox", () => {
     enter(element.querySelector("input[type=text]") as Element);
     enter(element.querySelector("input[type=checkbox]") as Element);
     expect(submits).toEqual(["Add link"]);
+  });
+
+  it("leaves a form alone where Enter only confirms an input method's characters", () => {
+    const { element, submits } = form('<input type="text"><button>Rename</button>');
+    const field = element.querySelector("input") as Element;
+    enter(field, { isComposing: true });
+    // As Safari sends it, just after the composing has ended.
+    enter(field, { keyCode: 229 });
+    expect(submits).toEqual([]);
   });
 
   it("leaves a form alone where its button is disabled, or its own handler took the click or the key", () => {
