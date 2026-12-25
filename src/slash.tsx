@@ -62,6 +62,22 @@ export function caretLine(field: HTMLElement): HTMLElement | null {
   return element;
 }
 
+/** What a key does to the list, if anything. */
+export type SlashKey = "next" | "previous" | "choose" | "close";
+
+/**
+ * What a key does while the list shows. Nothing while someone is choosing characters with an input method, as in
+ * Japanese or Chinese, whose own Enter, arrows and Escape these are: `isComposing` says so, and Safari, which ends
+ * the composing just before its Enter, gives that key's `keyCode` as 229.
+ */
+export function slashKey(event: Pick<KeyboardEvent, "key" | "isComposing" | "keyCode">): SlashKey | undefined {
+  if (event.isComposing || event.keyCode === 229) return undefined;
+  if (event.key === "ArrowDown") return "next";
+  if (event.key === "ArrowUp") return "previous";
+  if (event.key === "Enter" || event.key === "Tab") return "choose";
+  return event.key === "Escape" ? "close" : undefined;
+}
+
 interface Asking {
   field: HTMLElement;
   line: HTMLElement;
@@ -131,20 +147,17 @@ export function SlashInserter({ content, registry }: { content: RefObject<HTMLEl
     const keys = (event: KeyboardEvent) => {
       const { asking: now, active: current, found: list } = latest.current;
       if (!now || list.length === 0) return;
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        event.stopPropagation();
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        setActive((current + step + list.length) % list.length);
-      } else if (event.key === "Enter" || event.key === "Tab") {
-        event.preventDefault();
-        event.stopPropagation();
+      const does = slashKey(event);
+      if (!does) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (does === "close") setAsking(null);
+      else if (does === "choose") {
         const item = list[current];
         if (item) choose(item);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setAsking(null);
+      } else {
+        const step = does === "next" ? 1 : -1;
+        setActive((current + step + list.length) % list.length);
       }
     };
     const leave = () => setAsking(null);
