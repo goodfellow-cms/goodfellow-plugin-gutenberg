@@ -1,5 +1,11 @@
 # goodfellow-plugin-gutenberg
 
+## 0.2.7
+
+### Patch Changes
+
+- e3c11e7: Typing with an input method, as in Japanese or Chinese, no longer chooses a block, starts a new one, or submits a dialog when Enter only confirms the characters. While "/" lists blocks, Shift+Enter still breaks the line and Shift+Tab still goes back, and Escape closes the list where nothing matches too.
+
 ## 0.2.6
 
 ### Patch Changes
